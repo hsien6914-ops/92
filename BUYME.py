@@ -377,19 +377,48 @@ def check_tracked_now():
     if not items:
         return "⚠️ לא הצלחתי לשלוף נתונים מהמערכת כרגע."
 
-    tracked = filter_tracked(items)
-    if not tracked:
-        kws = ", ".join(get_all_keywords())
-        return f"לא נמצאו פריטים במערכת התואמים למילות המעקב ({kws})."
+    default_kws = list(dict.fromkeys(DEFAULT_KEYWORDS))
+    custom_kws = [
+        kw for kw in get_custom_keywords()
+        if kw.upper() not in {d.upper() for d in default_kws}
+    ]
+    all_kws = default_kws + custom_kws
 
-    in_stock = {k: v for k, v in tracked.items() if v["stock"] > 0}
-    if not in_stock:
-        return "🔴 אף אחד מהפריטים שבמעקב לא זמין במלאי כרגע."
+    if not all_kws:
+        return "לא מוגדרות מילות מעקב כרגע."
 
-    text = "🟢 <b>פריטים במעקב הזמינים עכשיו:</b>\n\n"
-    for name, data in in_stock.items():
-        text += f"• {name} ({data['stock']} במלאי)\n"
-    return text
+    grouped_in_stock = {kw: [] for kw in all_kws}
+    assigned_items = set()
+
+    for kw in all_kws:
+        kw_upper = kw.upper()
+        for name, data in items.items():
+            if name in assigned_items:
+                continue
+            if kw_upper in name.upper() and data["stock"] > 0:
+                grouped_in_stock[kw].append((name, data["stock"]))
+                assigned_items.add(name)
+
+    def render_section(title, kw_list):
+        section = f"\n<b>{title}</b>\n"
+        if not kw_list:
+            return section + "• אין מילות חיפוש ברשימה זו\n"
+        for kw in kw_list:
+            section += f"\n🔎 <b>{kw}:</b>\n"
+            found = grouped_in_stock.get(kw, [])
+            if found:
+                for name, stock in found:
+                    section += f"• {name} ({stock} במלאי)\n"
+            else:
+                section += "• אין פריטים זמינים כרגע\n"
+        return section
+
+    text = "🟢 <b>פריטים במעקב הזמינים עכשיו (לפי מילות חיפוש):</b>\n"
+    text += render_section("📌 מילות חיפוש מוגדרות מראש:", default_kws)
+    text += "\n───────────────────\n"
+    text += render_section("➕ מילות מעקב שהוספתי:", custom_kws)
+
+    return text.strip()
 
 # =========================
 # BACKGROUND MONITORS
